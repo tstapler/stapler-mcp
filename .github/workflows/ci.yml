@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - uses: tstapler/gha-actions/setup-bazel@6676d174fa2416de1317846dea21d4b024ca81b6 # main
+      - uses: tstapler/gha-actions/setup-bazel@81d97c8c6a909a3e12f64d0043644cb76c3cfb84 # v0.2.0
         with:
           disk-cache: "true"
           cache-key: ci-bazel
@@ -47,7 +47,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - uses: tstapler/gha-actions/setup-bazel@6676d174fa2416de1317846dea21d4b024ca81b6 # main
+      - uses: tstapler/gha-actions/setup-bazel@81d97c8c6a909a3e12f64d0043644cb76c3cfb84 # v0.2.0
         with:
           disk-cache: "true"
           cache-key: ci-bazel-lint
@@ -60,7 +60,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - uses: tstapler/gha-actions/setup-bazel@6676d174fa2416de1317846dea21d4b024ca81b6 # main
+      - uses: tstapler/gha-actions/setup-bazel@81d97c8c6a909a3e12f64d0043644cb76c3cfb84 # v0.2.0
         with:
           disk-cache: "true"
           cache-key: ci-bazel-checks
@@ -125,7 +125,7 @@ jobs:
           toolchain: 1.98.1
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - uses: tstapler/gha-actions/setup-bazel@6676d174fa2416de1317846dea21d4b024ca81b6 # main
+      - uses: tstapler/gha-actions/setup-bazel@81d97c8c6a909a3e12f64d0043644cb76c3cfb84 # v0.2.0
         with:
           disk-cache: "true"
           cache-key: ci-bazel-wasm
