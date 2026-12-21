@@ -110,6 +110,36 @@ fn non_text_reason(body: &[u8]) -> Option<String> {
     None
 }
 
+/// UTF-8 (lossy) unless the body carries a UTF-16 BOM, which is decoded properly.
+fn decode_body(body: &[u8]) -> String {
+    let utf16 = |rest: &[u8], le: bool| {
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|c| {
+                if le {
+                    u16::from_le_bytes([c[0], c[1]])
+                } else {
+                    u16::from_be_bytes([c[0], c[1]])
+                }
+            })
+            .collect();
+        String::from_utf16_lossy(&units)
+    };
+    match body {
+        [0xff, 0xfe, rest @ ..] => utf16(rest, true),
+        [0xfe, 0xff, rest @ ..] => utf16(rest, false),
+        _ => String::from_utf8_lossy(body).into_owned(),
+    }
+}
+
+/// True when the browser ended up on a host the network policy blocks
+/// (redirects and JS navigations the HTTP path never saw).
+fn landed_blocked(extract_final_url: &str, policy: &NetworkPolicy) -> bool {
+    Url::parse(extract_final_url)
+        .map(|u| blocked_host_reason(&u, policy.clone()).is_some())
+        .unwrap_or(true)
+}
+
 /// Below this, an HTTP-extracted page is treated as an unrendered JS shell
 /// (title only) and retried through the browser.
 const MIN_USEFUL_MARKDOWN_CHARS: usize = 40;
@@ -413,7 +443,7 @@ impl<'a, H: HttpClient> Crawler<'a, H> {
             return Err(None);
         }
         let final_url = resp.final_url.clone();
-        let html = String::from_utf8_lossy(&resp.body).into_owned();
+        let html = decode_body(&resp.body);
         if let Some(info) = auth::detect_auth_wall(url.as_str(), &final_url, &html) {
             // A login page is not content; reported as 401 to existing callers.
             self.auth_hit = Some(info);
@@ -547,6 +577,7 @@ where
 
     let mut crawler = Crawler::new(http, seed, max_depth, max_pages, policy.clone()).await?;
     let mut pages = Vec::new();
+    let mut first_non_text: Option<String> = None;
 
     while let Some((url, depth)) = crawler.next_url(pages.len()) {
         let cache_path = format!(
@@ -587,6 +618,7 @@ where
                     if pages.is_empty() && crawler.queue_is_empty() {
                         return Err(format!("{url}: {reason}"));
                     }
+                    first_non_text.get_or_insert(format!("{url}: {reason}"));
                     continue;
                 }
                 let Some(http_info) = crawler.take_auth_hit() else {
@@ -602,6 +634,11 @@ where
                     .await
                 {
                     // Authenticated content stays out of the on-disk cache.
+                    Ok(extract) if landed_blocked(&extract.final_url, &policy) => {
+                        fallback_failed_hosts.insert(host);
+                        auth_required_urls.push(http_info);
+                        continue;
+                    }
                     Ok(extract) => {
                         cacheable = false;
                         extract.html
@@ -635,9 +672,7 @@ where
             {
                 // The browser follows redirects/JS navigations the HTTP path
                 // never saw, so re-check where it actually ended up.
-                let landed_blocked = Url::parse(&rendered.final_url)
-                    .map(|u| blocked_host_reason(&u, policy.clone()).is_some())
-                    .unwrap_or(true);
+                let landed_blocked = landed_blocked(&rendered.final_url, &policy);
                 if landed_blocked {
                     // Keep the HTTP result; never surface content from a blocked host.
                 } else if let Ok(better) = extract_title_and_markdown(&rendered.html, url.as_str())
@@ -672,6 +707,11 @@ where
         });
     }
 
+    if pages.is_empty() && auth_required_urls.is_empty() {
+        if let Some(reason) = first_non_text {
+            return Err(reason);
+        }
+    }
     Ok(ReadWebsiteOutput {
         pages,
         auth_required_urls,
@@ -1696,5 +1736,68 @@ mod read_website_auth_tests {
             "rendered page must not be cached: {:?}",
             fs.writes.borrow()
         );
+    }
+
+    struct MapHttp(Vec<(&'static str, Vec<u8>)>);
+
+    impl HttpClient for MapHttp {
+        async fn get(&self, url: &str, _: &[(String, String)]) -> Result<HttpResponse, PortError> {
+            let hit = self.0.iter().find(|(suffix, _)| url.ends_with(suffix));
+            Ok(HttpResponse {
+                status: if hit.is_some() { 200 } else { 404 },
+                body: hit.map(|(_, b)| b.clone()).unwrap_or_default(),
+                final_url: url.to_string(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn should_skip_binary_link_mid_crawl_and_keep_other_pages() {
+        let seed = r#"<html><head><title>Doc</title></head><body><article><p>Real documentation content that is long enough for readability to keep it. <a href="/a.pdf">pdf</a></p></article></body></html>"#;
+        let http = MapHttp(vec![
+            ("/a.pdf", b"%PDF-1.4\0\0\0binary".to_vec()),
+            ("/page", seed.as_bytes().to_vec()),
+        ]);
+        let mut inp = input();
+        inp.max_depth = Some(1);
+        inp.max_pages = Some(5);
+        let out = read_website(
+            &http,
+            &FakeBrowserDriver::new(),
+            &Fs::default(),
+            "/cache",
+            inp,
+            NetworkPolicy::from_env(None, None),
+        )
+        .await
+        .expect("a binary link must not abort the crawl");
+        assert_eq!(out.pages.len(), 1);
+    }
+
+    #[test]
+    fn decode_body_should_decode_utf16_le_with_bom() {
+        let mut body = vec![0xff, 0xfe];
+        for u in "<p>hi</p>".encode_utf16() {
+            body.extend_from_slice(&u.to_le_bytes());
+        }
+        assert_eq!(decode_body(&body), "<p>hi</p>");
+    }
+
+    #[tokio::test]
+    async fn should_not_return_content_when_auth_fallback_lands_on_blocked_host() {
+        let http = Http {
+            status: 401,
+            body: "",
+            final_url: URL,
+            overrides: vec![],
+        };
+        let browser = FakeBrowserDriver::new().with_extract(Ok(PageExtract {
+            title: "x".into(),
+            html: CONTENT.into(),
+            text: String::new(),
+            final_url: "http://169.254.169.254/".into(),
+        }));
+        let out = run(&http, &browser, &Fs::default()).await;
+        assert!(out.pages.is_empty());
     }
 }
