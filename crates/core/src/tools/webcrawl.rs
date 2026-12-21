@@ -96,6 +96,23 @@ pub(crate) fn extract_title_and_markdown(
     Ok((article.title, markdown))
 }
 
+/// Detects a body that is still compressed or otherwise binary (a NUL byte in
+/// the first 8 KiB never occurs in HTML), so the caller errors out instead of
+/// handing garbage to the extractor.
+fn non_text_reason(body: &[u8]) -> Option<String> {
+    if body.starts_with(&[0x1f, 0x8b]) {
+        return Some("response body is still gzip-compressed (undecoded Content-Encoding)".into());
+    }
+    if body.iter().take(8192).any(|&b| b == 0) {
+        return Some("response body is binary, not text".into());
+    }
+    None
+}
+
+/// Below this, an HTTP-extracted page is treated as an unrendered JS shell
+/// (title only) and retried through the browser.
+const MIN_USEFUL_MARKDOWN_CHARS: usize = 40;
+
 /// Best-effort: no `robots.txt`, an unreachable one, or a parse failure all
 /// mean "treat as allow-all" rather than aborting the whole crawl.
 async fn fetch_robots<H: HttpClient>(http: &H, seed: &Url) -> Option<texting_robots::Robot> {
@@ -295,6 +312,9 @@ pub(crate) struct Crawler<'a, H: HttpClient> {
     /// read-and-cleared via `take_auth_hit` so the `Err(Option<u16>)` shape
     /// `docs`/`download_website` already match on stays unchanged.
     auth_hit: Option<AuthRequiredInfo>,
+    /// Set when the last fetch returned a body that isn't text; surfaced as a
+    /// hard error rather than feeding garbage to the extractor.
+    non_text_hit: Option<String>,
 }
 
 impl<'a, H: HttpClient> Crawler<'a, H> {
@@ -323,7 +343,12 @@ impl<'a, H: HttpClient> Crawler<'a, H> {
             visited,
             queue,
             auth_hit: None,
+            non_text_hit: None,
         })
+    }
+
+    pub(crate) fn take_non_text_hit(&mut self) -> Option<String> {
+        self.non_text_hit.take()
     }
 
     pub(crate) fn take_auth_hit(&mut self) -> Option<AuthRequiredInfo> {
@@ -369,6 +394,7 @@ impl<'a, H: HttpClient> Crawler<'a, H> {
         depth: u32,
     ) -> Result<(String, String), Option<u16>> {
         self.auth_hit = None;
+        self.non_text_hit = None;
         let resp = match fetch_ok(self.http, url.as_str()).await {
             Ok(resp) => resp,
             Err(Some(status)) => {
@@ -377,6 +403,10 @@ impl<'a, H: HttpClient> Crawler<'a, H> {
             }
             Err(None) => return Err(None),
         };
+        if let Some(reason) = non_text_reason(&resp.body) {
+            self.non_text_hit = Some(reason);
+            return Err(None);
+        }
         let final_url = resp.final_url.clone();
         let html = String::from_utf8_lossy(&resp.body).into_owned();
         if let Some(info) = auth::detect_auth_wall(url.as_str(), &final_url, &html) {
@@ -546,6 +576,9 @@ where
         let html = match crawler.fetch_and_expand(&url, depth).await {
             Ok((html, _final_url)) => html,
             Err(_) => {
+                if let Some(reason) = crawler.take_non_text_hit() {
+                    return Err(format!("{url}: {reason}"));
+                }
                 let Some(http_info) = crawler.take_auth_hit() else {
                     continue;
                 };
@@ -579,7 +612,26 @@ where
                 }
             }
         };
-        let (title, markdown) = extract_title_and_markdown(&html, url.as_str())?;
+        let mut extracted = extract_title_and_markdown(&html, url.as_str());
+        let needs_render = match &extracted {
+            Err(_) => true,
+            Ok((_, md)) => md.trim().chars().count() < MIN_USEFUL_MARKDOWN_CHARS,
+        };
+        if cacheable && needs_render {
+            // JS-rendered page: retry via the browser; keep the HTTP result if that fails.
+            if let Ok(rendered) = browser
+                .navigate_and_extract(url.as_str(), AUTH_FALLBACK_TIMEOUT)
+                .await
+            {
+                if let Ok(better) = extract_title_and_markdown(&rendered.html, url.as_str()) {
+                    if better.1.trim().chars().count() > 0 {
+                        extracted = Ok(better);
+                        cacheable = false;
+                    }
+                }
+            }
+        }
+        let (title, markdown) = extracted?;
 
         if cacheable {
             let cached = CachedPage {
@@ -1505,5 +1557,57 @@ mod read_website_auth_tests {
         .unwrap();
         assert_eq!(out.auth_required_urls.len(), 2);
         assert_eq!(browser.call_count(), 1);
+    }
+
+    struct RawHttp(Vec<u8>);
+
+    impl HttpClient for RawHttp {
+        async fn get(&self, url: &str, _: &[(String, String)]) -> Result<HttpResponse, PortError> {
+            if url.ends_with("/robots.txt") {
+                return Err(PortError::Other("no robots".into()));
+            }
+            Ok(HttpResponse {
+                status: 200,
+                body: self.0.clone(),
+                final_url: url.to_string(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn should_error_instead_of_returning_garbage_when_body_is_still_gzip() {
+        let http = RawHttp(vec![
+            0x1f, 0x8b, 0x08, 0, 0, 0, 0, 0, 0, 0xff, 0x9c, 0x41, 0x00,
+        ]);
+        let err = read_website(
+            &http,
+            &FakeBrowserDriver::new(),
+            &Fs::default(),
+            "/cache",
+            input(),
+            NetworkPolicy::from_env(None, None),
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("gzip"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn should_fall_back_to_rendered_browser_html_when_http_page_is_title_only() {
+        let shell = "<html><head><title>Docs</title></head><body><div id=app></div></body></html>";
+        let http = Http {
+            status: 200,
+            body: shell,
+            final_url: URL,
+            overrides: vec![],
+        };
+        let browser = FakeBrowserDriver::new().with_extract(Ok(PageExtract {
+            title: "Doc".into(),
+            html: CONTENT.into(),
+            text: String::new(),
+            final_url: URL.into(),
+        }));
+        let out = run(&http, &browser, &Fs::default()).await;
+        assert!(out.pages[0].markdown.contains("Real documentation content"));
     }
 }

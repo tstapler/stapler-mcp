@@ -117,4 +117,52 @@ mod tests {
 
         let _ = shutdown.send(());
     }
+
+    /// Mock that serves a gzip body with `Content-Encoding: gzip` regardless of
+    /// what the request advertised (as amazon.com does).
+    async fn spawn_gzip_mock(body: Vec<u8>) -> (String, tokio::sync::oneshot::Sender<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = &mut rx => return,
+                    accepted = listener.accept() => {
+                        let Ok((mut stream, _)) = accepted else { return };
+                        let body = body.clone();
+                        tokio::spawn(async move {
+                            let mut buf = [0u8; 4096];
+                            let _ = stream.read(&mut buf).await;
+                            let head = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                body.len()
+                            );
+                            let _ = stream.write_all(head.as_bytes()).await;
+                            let _ = stream.write_all(&body).await;
+                            let _ = stream.shutdown().await;
+                        });
+                    }
+                }
+            }
+        });
+        (format!("http://{addr}"), tx)
+    }
+
+    #[tokio::test]
+    async fn should_decode_gzip_body_when_server_sends_content_encoding_gzip() {
+        use std::io::Write;
+        let html = "<html><head><title>Gzip Page</title></head><body>hello gzip</body></html>";
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(html.as_bytes()).unwrap();
+        let (base_url, shutdown) = spawn_gzip_mock(enc.finish().unwrap()).await;
+
+        let response = NativeHttp::new()
+            .get(&format!("{base_url}/dp/x"), &[])
+            .await
+            .expect("GET should succeed");
+
+        assert_eq!(String::from_utf8_lossy(&response.body), html);
+        let _ = shutdown.send(());
+    }
 }

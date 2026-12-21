@@ -646,6 +646,10 @@ pub struct DaemonStatusOutput {
     /// relaunches it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub browser_alive: Option<bool>,
+    /// Whether `BRAVE_API_KEY` is set in the daemon's environment, i.e.
+    /// whether `brave_web_search` can work. Never exposes the key itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brave_api_key_configured: Option<bool>,
 }
 
 impl DaemonStatusOutput {
