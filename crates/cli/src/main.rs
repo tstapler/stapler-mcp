@@ -411,7 +411,14 @@ async fn run_daemon() {
     }));
     daemon.set_status_live({
         let browser = browser.clone();
-        move || serde_json::json!({ "browserAlive": browser.browser_alive() })
+        move || {
+            serde_json::json!({
+                "browserAlive": browser.browser_alive(),
+                "braveApiKeyConfigured": std::env::var("BRAVE_API_KEY")
+                    .map(|v| !v.is_empty())
+                    .unwrap_or(false),
+            })
+        }
     });
 
     daemon.register(

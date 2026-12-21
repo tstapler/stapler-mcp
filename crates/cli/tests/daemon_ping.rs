@@ -130,6 +130,7 @@ async fn daemon_architecture_and_tools_round_trip() {
         .expect("ping call should succeed against running daemon");
     assert_eq!(ping_result["browserProfileMode"], "ephemeral");
     assert!(ping_result["browserProfileWarning"].is_null());
+    assert_eq!(ping_result["braveApiKeyConfigured"], true);
 
     // 4. A second ensure_daemon call reuses the already-running daemon rather
     //    than spawning a redundant one — checked via the PID recorded in the

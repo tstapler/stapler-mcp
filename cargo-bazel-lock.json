@@ -1,5 +1,5 @@
 {
-  "checksum": "c4ee1bd40ddd232aabc57545d90ad1f3f5a6308e05fe898f50879ccc1bbe4f53",
+  "checksum": "ca8fc125555e074c751fd1e5f97093e1253cab34e3a8069f425202a9739d964d",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -408,6 +408,67 @@
       ],
       "version": "0.6.4"
     },
+    "alloc-no-stdlib 2.0.4": {
+      "common_attrs": {
+        "edition": "2015"
+      },
+      "library_target_name": "alloc_no_stdlib",
+      "license": "BSD-3-Clause",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "BSD-3-Clause"
+      ],
+      "name": "alloc-no-stdlib",
+      "package_url": "https://github.com/dropbox/rust-alloc-no-stdlib",
+      "repository": {
+        "Http": {
+          "sha256": "cc7bb162ec39d46ab1ca8c77bf72e890535becd1751bb45f64c597edb4c8c6b3",
+          "url": "https://static.crates.io/crates/alloc-no-stdlib/2.0.4/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "alloc_no_stdlib",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "2.0.4"
+    },
+    "alloc-stdlib 0.2.4": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "alloc-no-stdlib 2.0.4",
+            "target": "alloc_no_stdlib"
+          }
+        ],
+        "edition": "2015"
+      },
+      "library_target_name": "alloc_stdlib",
+      "license": "BSD-3-Clause",
+      "license_ids": [
+        "BSD-3-Clause"
+      ],
+      "name": "alloc-stdlib",
+      "package_url": "https://github.com/dropbox/rust-alloc-no-stdlib",
+      "repository": {
+        "Http": {
+          "sha256": "0e76a019e91224d279006ff972f1e984179a6e9feb050adba6ce8274aef23195",
+          "url": "https://static.crates.io/crates/alloc-stdlib/0.2.4/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "alloc_stdlib",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.2.4"
+    },
     "allocator-api2 0.2.21": {
       "common_attrs": {
         "crate_features": [
@@ -656,6 +717,59 @@
         }
       ],
       "version": "0.2.1"
+    },
+    "async-compression 0.4.45": {
+      "common_attrs": {
+        "crate_features": [
+          "brotli",
+          "gzip",
+          "tokio",
+          "zlib"
+        ],
+        "deps": [
+          {
+            "id": "compression-codecs 0.4.40",
+            "target": "compression_codecs"
+          },
+          {
+            "id": "compression-core 0.4.33",
+            "target": "compression_core"
+          },
+          {
+            "id": "pin-project-lite 0.2.17",
+            "target": "pin_project_lite"
+          },
+          {
+            "id": "tokio 1.52.3",
+            "target": "tokio"
+          }
+        ],
+        "edition": "2018"
+      },
+      "library_target_name": "async_compression",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "async-compression",
+      "package_url": "https://github.com/Nullus157/async-compression",
+      "repository": {
+        "Http": {
+          "sha256": "24a8ec73eb862508b7041723c89386365894b4e7d9f6998bf1b8529e5b0ee254",
+          "url": "https://static.crates.io/crates/async-compression/0.4.45/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "async_compression",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.4.45"
     },
     "async-trait 0.1.89": {
       "common_attrs": {
@@ -1781,6 +1895,97 @@
       ],
       "version": "0.12.1"
     },
+    "brotli 8.0.2": {
+      "common_attrs": {
+        "crate_features": [
+          "alloc-stdlib",
+          "default",
+          "std"
+        ],
+        "deps": [
+          {
+            "id": "alloc-no-stdlib 2.0.4",
+            "target": "alloc_no_stdlib"
+          },
+          {
+            "id": "alloc-stdlib 0.2.4",
+            "target": "alloc_stdlib"
+          },
+          {
+            "id": "brotli-decompressor 5.0.3",
+            "target": "brotli_decompressor"
+          }
+        ],
+        "edition": "2015"
+      },
+      "library_target_name": "brotli",
+      "license": "BSD-3-Clause AND MIT",
+      "license_file": "LICENSE.MIT",
+      "license_ids": [
+        "BSD-3-Clause",
+        "MIT"
+      ],
+      "name": "brotli",
+      "package_url": "https://github.com/dropbox/rust-brotli",
+      "repository": {
+        "Http": {
+          "sha256": "4bd8b9603c7aa97359dbd97ecf258968c95f3adddd6db2f7e7a5bef101c84560",
+          "url": "https://static.crates.io/crates/brotli/8.0.2/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "brotli",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "8.0.2"
+    },
+    "brotli-decompressor 5.0.3": {
+      "common_attrs": {
+        "crate_features": [
+          "alloc-stdlib",
+          "std"
+        ],
+        "deps": [
+          {
+            "id": "alloc-no-stdlib 2.0.4",
+            "target": "alloc_no_stdlib"
+          },
+          {
+            "id": "alloc-stdlib 0.2.4",
+            "target": "alloc_stdlib"
+          }
+        ],
+        "edition": "2015"
+      },
+      "library_target_name": "brotli_decompressor",
+      "license": "BSD-3-Clause/MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "BSD-3-Clause",
+        "MIT"
+      ],
+      "name": "brotli-decompressor",
+      "package_url": "https://github.com/dropbox/rust-brotli-decompressor",
+      "repository": {
+        "Http": {
+          "sha256": "3a32acac15fe1967bc3986b2a6347dffc965602354ea6f450ad07e8bfd253583",
+          "url": "https://static.crates.io/crates/brotli-decompressor/5.0.3/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "brotli_decompressor",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "5.0.3"
+    },
     "bstr 0.2.17": {
       "common_attrs": {
         "crate_features": [
@@ -2739,6 +2944,89 @@
         }
       ],
       "version": "0.9.1"
+    },
+    "compression-codecs 0.4.40": {
+      "common_attrs": {
+        "crate_features": [
+          "brotli",
+          "flate2",
+          "gzip",
+          "memchr",
+          "zlib"
+        ],
+        "deps": [
+          {
+            "id": "brotli 8.0.2",
+            "target": "brotli"
+          },
+          {
+            "id": "compression-core 0.4.33",
+            "target": "compression_core"
+          },
+          {
+            "id": "flate2 1.1.9",
+            "target": "flate2"
+          },
+          {
+            "id": "memchr 2.8.3",
+            "target": "memchr"
+          }
+        ],
+        "edition": "2018"
+      },
+      "library_target_name": "compression_codecs",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "compression-codecs",
+      "package_url": "https://github.com/Nullus157/async-compression",
+      "repository": {
+        "Http": {
+          "sha256": "100590da849306918656ffbb22576bbdfc1382b50ad10d1d50ec177d3b205fb2",
+          "url": "https://static.crates.io/crates/compression-codecs/0.4.40/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "compression_codecs",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.4.40"
+    },
+    "compression-core 0.4.33": {
+      "common_attrs": {
+        "edition": "2018"
+      },
+      "library_target_name": "compression_core",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "compression-core",
+      "package_url": "https://github.com/Nullus157/async-compression",
+      "repository": {
+        "Http": {
+          "sha256": "6e8ccc4ea9f6acc32d102c0f6d471d11d913ad15f20c04de743374861fa1d414",
+          "url": "https://static.crates.io/crates/compression-core/0.4.33/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "compression_core",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.4.33"
     },
     "console 0.16.4": {
       "common_attrs": {
@@ -14883,6 +15171,9 @@
           "__rustls",
           "__rustls-aws-lc-rs",
           "__tls",
+          "brotli",
+          "deflate",
+          "gzip",
           "rustls"
         ],
         "deps": {
@@ -17997,6 +18288,10 @@
         ],
         "deps_dev": [
           {
+            "id": "flate2 1.1.9",
+            "target": "flate2"
+          },
+          {
             "id": "tempfile 3.27.0",
             "target": "tempfile"
           }
@@ -19911,11 +20206,20 @@
     "tower-http 0.6.11": {
       "common_attrs": {
         "crate_features": [
+          "decompression-br",
+          "decompression-deflate",
+          "decompression-gzip",
           "follow-redirect",
+          "futures-core",
           "futures-util",
+          "tokio-util",
           "tower"
         ],
         "deps": [
+          {
+            "id": "async-compression 0.4.45",
+            "target": "async_compression"
+          },
           {
             "id": "bitflags 2.13.0",
             "target": "bitflags"
@@ -19923,6 +20227,10 @@
           {
             "id": "bytes 1.12.1",
             "target": "bytes"
+          },
+          {
+            "id": "futures-core 0.3.32",
+            "target": "futures_core"
           },
           {
             "id": "futures-util 0.3.32",
@@ -19937,8 +20245,20 @@
             "target": "http_body"
           },
           {
+            "id": "http-body-util 0.1.4",
+            "target": "http_body_util"
+          },
+          {
             "id": "pin-project-lite 0.2.17",
             "target": "pin_project_lite"
+          },
+          {
+            "id": "tokio 1.52.3",
+            "target": "tokio"
+          },
+          {
+            "id": "tokio-util 0.7.18",
+            "target": "tokio_util"
           },
           {
             "id": "tower 0.5.3",
@@ -23751,6 +24071,7 @@
     "zeroize 1.9.0"
   ],
   "direct_dev_deps": [
+    "flate2 1.1.9",
     "reqwest 0.12.28",
     "tempfile 3.27.0",
     "tower 0.5.3",
