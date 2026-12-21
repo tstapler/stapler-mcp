@@ -1,5 +1,8 @@
 use stapler_mcp_core::ports::{HttpClient, HttpResponse, PortError};
 
+/// Cap on the decoded body so a decompression bomb can't OOM the daemon.
+const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
+
 pub struct NativeHttp {
     client: reqwest::Client,
 }
@@ -31,11 +34,20 @@ impl HttpClient for NativeHttp {
         let resp = req.send().await.map_err(|e| PortError::Io(e.to_string()))?;
         let status = resp.status().as_u16();
         let final_url = resp.url().to_string();
-        let body = resp
-            .bytes()
+        let mut resp = resp;
+        let mut body = Vec::new();
+        while let Some(chunk) = resp
+            .chunk()
             .await
             .map_err(|e| PortError::Io(e.to_string()))?
-            .to_vec();
+        {
+            if body.len() + chunk.len() > MAX_BODY_BYTES {
+                return Err(PortError::Io(format!(
+                    "response body exceeds {MAX_BODY_BYTES} bytes after decompression"
+                )));
+            }
+            body.extend_from_slice(&chunk);
+        }
         Ok(HttpResponse {
             status,
             body,
@@ -163,6 +175,22 @@ mod tests {
             .expect("GET should succeed");
 
         assert_eq!(String::from_utf8_lossy(&response.body), html);
+        let _ = shutdown.send(());
+    }
+
+    #[tokio::test]
+    async fn should_reject_body_that_decompresses_past_the_cap() {
+        use std::io::Write;
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        enc.write_all(&vec![b'a'; MAX_BODY_BYTES + 1]).unwrap();
+        let (base_url, shutdown) = spawn_gzip_mock(enc.finish().unwrap()).await;
+        let result = NativeHttp::new()
+            .get(&format!("{base_url}/bomb"), &[])
+            .await;
+        match result {
+            Err(e) => assert!(e.to_string().contains("exceeds"), "{e}"),
+            Ok(r) => panic!("expected cap error, got {} bytes", r.body.len()),
+        }
         let _ = shutdown.send(());
     }
 }

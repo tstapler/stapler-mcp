@@ -103,7 +103,8 @@ fn non_text_reason(body: &[u8]) -> Option<String> {
     if body.starts_with(&[0x1f, 0x8b]) {
         return Some("response body is still gzip-compressed (undecoded Content-Encoding)".into());
     }
-    if body.iter().take(8192).any(|&b| b == 0) {
+    let utf16_bom = body.starts_with(&[0xff, 0xfe]) || body.starts_with(&[0xfe, 0xff]);
+    if !utf16_bom && body.iter().take(8192).any(|&b| b == 0) {
         return Some("response body is binary, not text".into());
     }
     None
@@ -347,6 +348,10 @@ impl<'a, H: HttpClient> Crawler<'a, H> {
         })
     }
 
+    pub(crate) fn queue_is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+
     pub(crate) fn take_non_text_hit(&mut self) -> Option<String> {
         self.non_text_hit.take()
     }
@@ -540,7 +545,7 @@ where
     let mut remaining_budget =
         resolve_inline_budget(input.max_inline_chars, input.always_save_to_file);
 
-    let mut crawler = Crawler::new(http, seed, max_depth, max_pages, policy).await?;
+    let mut crawler = Crawler::new(http, seed, max_depth, max_pages, policy.clone()).await?;
     let mut pages = Vec::new();
 
     while let Some((url, depth)) = crawler.next_url(pages.len()) {
@@ -577,7 +582,12 @@ where
             Ok((html, _final_url)) => html,
             Err(_) => {
                 if let Some(reason) = crawler.take_non_text_hit() {
-                    return Err(format!("{url}: {reason}"));
+                    // A binary link mid-crawl (PDF, image) is skipped; only a
+                    // run that produced nothing reports the error.
+                    if pages.is_empty() && crawler.queue_is_empty() {
+                        return Err(format!("{url}: {reason}"));
+                    }
+                    continue;
                 }
                 let Some(http_info) = crawler.take_auth_hit() else {
                     continue;
@@ -623,7 +633,15 @@ where
                 .navigate_and_extract(url.as_str(), AUTH_FALLBACK_TIMEOUT)
                 .await
             {
-                if let Ok(better) = extract_title_and_markdown(&rendered.html, url.as_str()) {
+                // The browser follows redirects/JS navigations the HTTP path
+                // never saw, so re-check where it actually ended up.
+                let landed_blocked = Url::parse(&rendered.final_url)
+                    .map(|u| blocked_host_reason(&u, policy.clone()).is_some())
+                    .unwrap_or(true);
+                if landed_blocked {
+                    // Keep the HTTP result; never surface content from a blocked host.
+                } else if let Ok(better) = extract_title_and_markdown(&rendered.html, url.as_str())
+                {
                     if better.1.trim().chars().count() > 0 {
                         extracted = Ok(better);
                         cacheable = false;
@@ -1609,5 +1627,74 @@ mod read_website_auth_tests {
         }));
         let out = run(&http, &browser, &Fs::default()).await;
         assert!(out.pages[0].markdown.contains("Real documentation content"));
+    }
+
+    #[tokio::test]
+    async fn should_ignore_rendered_page_when_browser_lands_on_a_blocked_host() {
+        let shell = "<html><head><title>Docs</title></head><body><div id=app></div></body></html>";
+        let http = Http {
+            status: 200,
+            body: shell,
+            final_url: URL,
+            overrides: vec![],
+        };
+        let browser = FakeBrowserDriver::new().with_extract(Ok(PageExtract {
+            title: "Doc".into(),
+            html: CONTENT.into(),
+            text: String::new(),
+            final_url: "http://169.254.169.254/latest/meta-data/".into(),
+        }));
+        let result = read_website(
+            &http,
+            &browser,
+            &Fs::default(),
+            "/cache",
+            input(),
+            NetworkPolicy::from_env(None, None),
+        )
+        .await;
+        if let Ok(out) = result {
+            assert!(
+                !out.pages
+                    .iter()
+                    .any(|p| p.markdown.contains("Real documentation content")),
+                "content from a blocked host leaked"
+            );
+        }
+        assert_eq!(browser.call_count(), 1);
+    }
+
+    #[tokio::test]
+    async fn should_not_flag_utf16_bom_body_as_binary() {
+        assert!(non_text_reason(&[0xff, 0xfe, b'<', 0, b'h', 0]).is_none());
+        assert!(non_text_reason(b"<html>\0</html>").is_some());
+    }
+
+    #[tokio::test]
+    async fn should_call_browser_once_and_not_cache_rendered_page() {
+        let shell = "<html><head><title>Docs</title></head><body><div id=app></div></body></html>";
+        let http = Http {
+            status: 200,
+            body: shell,
+            final_url: URL,
+            overrides: vec![],
+        };
+        let browser = FakeBrowserDriver::new().with_extract(Ok(PageExtract {
+            title: "Doc".into(),
+            html: CONTENT.into(),
+            text: String::new(),
+            final_url: URL.into(),
+        }));
+        let fs = Fs::default();
+        let _ = run(&http, &browser, &fs).await;
+        assert_eq!(browser.call_count(), 1);
+        assert!(
+            !fs.writes
+                .borrow()
+                .iter()
+                .any(|p| p.contains("/read-website/") && !p.contains("/output/")),
+            "rendered page must not be cached: {:?}",
+            fs.writes.borrow()
+        );
     }
 }
